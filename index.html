@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stubby Run</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: #f0ebe3;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Georgia", serif;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      // ─── CONSTANTS ───────────────────────────────────────────────
+      const W = 800;
+      const H = 300;
+      const GROUND_Y = 240;
+      const GRAVITY = 0.6;
+      const JUMP_FORCE = -13;
+      const OBSTACLE_SPEED_START = 4;
+      const OBSTACLE_INTERVAL_MIN = 60; // frames
+      const OBSTACLE_INTERVAL_MAX = 120;
+
+      // Soft pastel palette
+      const COLORS = {
+        sky: "#f0ebe3",
+        ground: "#d6cfc4",
+        groundLine: "#c2b9ac",
+        obstacle: "#a8c5a0", // soft sage green — like little shrubs
+        text: "#7a6f65",
+      };
+
+      // ─── STATE ───────────────────────────────────────────────────
+      let stubby;
+      let obstacles = [];
+      let score = 0;
+      let highScore = 0;
+      let framesTillNextObstacle = 80;
+      let speed = OBSTACLE_SPEED_START;
+      let gameState = "idle"; // idle | playing | dead
+      let stubbyImg;
+
+      // ─── P5 SETUP ────────────────────────────────────────────────
+      function preload() {
+        stubbyImg = loadImage("stubby.png");
+      }
+
+      function setup() {
+        let canvas = createCanvas(W, H);
+        canvas.parent(document.body);
+        stubby = new Stubby();
+      }
+
+      function draw() {
+        drawBackground();
+
+        if (gameState === "playing") {
+          // Speed increases gradually
+          speed = OBSTACLE_SPEED_START + score * 0.005;
+
+          // Spawn obstacles
+          framesTillNextObstacle--;
+          if (framesTillNextObstacle <= 0) {
+            obstacles.push(new Obstacle());
+            framesTillNextObstacle = floor(
+              random(OBSTACLE_INTERVAL_MIN, OBSTACLE_INTERVAL_MAX),
+            );
+          }
+
+          // Update and draw obstacles
+          for (let i = obstacles.length - 1; i >= 0; i--) {
+            obstacles[i].update();
+            obstacles[i].draw();
+
+            if (stubby.hits(obstacles[i])) {
+              gameState = "dead";
+              if (score > highScore) highScore = score;
+            }
+
+            if (obstacles[i].offScreen()) obstacles.splice(i, 1);
+          }
+
+          stubby.update();
+          score++;
+        }
+
+        if (gameState === "idle" || gameState === "dead") {
+          stubby.update();
+        }
+
+        stubby.draw();
+        drawScore();
+        drawUI();
+      }
+
+      function keyPressed() {
+        if (key === " " || keyCode === UP_ARROW) {
+          if (gameState === "idle") {
+            gameState = "playing";
+            obstacles = [];
+            score = 0;
+            stubby = new Stubby();
+          } else if (gameState === "dead") {
+            gameState = "playing";
+            obstacles = [];
+            score = 0;
+            speed = OBSTACLE_SPEED_START;
+            stubby = new Stubby();
+          } else {
+            stubby.jump();
+          }
+        }
+      }
+
+      // ─── BACKGROUND ──────────────────────────────────────────────
+      function drawBackground() {
+        // Sky
+        background(COLORS.sky);
+
+        // Soft horizon gradient suggestion
+        noStroke();
+        for (let i = 0; i < 40; i++) {
+          let alpha = map(i, 0, 40, 0, 18);
+          fill(214, 207, 196, alpha);
+          rect(0, GROUND_Y - 40 + i, W, 1);
+        }
+
+        // Ground
+        fill(COLORS.ground);
+        noStroke();
+        rect(0, GROUND_Y, W, H - GROUND_Y);
+
+        // Ground line
+        stroke(COLORS.groundLine);
+        strokeWeight(1.5);
+        line(0, GROUND_Y, W, GROUND_Y);
+        noStroke();
+      }
+
+      // ─── SCORE ───────────────────────────────────────────────────
+      function drawScore() {
+        fill(COLORS.text);
+        noStroke();
+        textSize(13);
+        textAlign(RIGHT);
+        textFont("Georgia");
+        text(`${floor(score / 6)}`, W - 20, 30);
+        if (highScore > 0) {
+          fill(COLORS.text + "88");
+          text(`best  ${floor(highScore / 6)}`, W - 20, 50);
+        }
+      }
+
+      // ─── UI OVERLAYS ─────────────────────────────────────────────
+      function drawUI() {
+        if (gameState === "idle") {
+          fill(COLORS.text);
+          noStroke();
+          textAlign(CENTER);
+          textSize(13);
+          textFont("Georgia");
+          text("press space or ↑ to start", W / 2, GROUND_Y - 60);
+        }
+
+        if (gameState === "dead") {
+          fill(COLORS.text);
+          noStroke();
+          textAlign(CENTER);
+          textSize(15);
+          text("oh no!", W / 2, GROUND_Y - 80);
+          textSize(12);
+          fill(COLORS.text + "aa");
+          text("press space or ↑ to try again", W / 2, GROUND_Y - 58);
+        }
+      }
+
+      // ─── STUBBY CLASS ──────────────────────────────────────────
+      class Stubby {
+        constructor() {
+          this.x = 100;
+          this.y = GROUND_Y - 60;
+          this.w = 60;
+          this.h = 60;
+          this.vy = 0;
+          this.onGround = true;
+          this.bobOffset = 0;
+        }
+
+        jump() {
+          if (this.onGround) {
+            this.vy = JUMP_FORCE;
+            this.onGround = false;
+          }
+        }
+
+        update() {
+          // Gravity
+          this.vy += GRAVITY;
+          this.y += this.vy;
+
+          // Ground collision
+          if (this.y >= GROUND_Y - this.h) {
+            this.y = GROUND_Y - this.h;
+            this.vy = 0;
+            this.onGround = true;
+          }
+
+          // Idle bob
+          if (this.onGround) {
+            this.bobOffset = sin(frameCount * 0.08) * 2;
+          } else {
+            this.bobOffset = 0;
+          }
+        }
+
+        draw() {
+          imageMode(CORNER);
+          image(
+            stubbyImg,
+            this.x - this.w / 2,
+            this.y + this.bobOffset,
+            this.w,
+            this.h,
+          );
+        }
+
+        // Collision box — slightly inset from image edges for forgiveness
+        hits(obs) {
+          let margin = 10;
+          return (
+            this.x - this.w / 2 + margin < obs.x + obs.w - margin &&
+            this.x + this.w / 2 - margin > obs.x + margin &&
+            this.y + margin < obs.y + obs.h &&
+            this.y + this.h - margin > obs.y
+          );
+        }
+      }
+
+      // ─── OBSTACLE CLASS ──────────────────────────────────────────
+      class Obstacle {
+        constructor() {
+          this.w = random(18, 32);
+          this.h = random(28, 52);
+          this.x = W + this.w;
+          this.y = GROUND_Y - this.h;
+        }
+
+        update() {
+          this.x -= speed;
+        }
+
+        draw() {
+          // Soft rounded shrub shape
+          fill(COLORS.obstacle);
+          noStroke();
+          // Base rectangle
+          rect(this.x, this.y + this.h * 0.4, this.w, this.h * 0.6, 3);
+          // Rounded top
+          ellipse(
+            this.x + this.w / 2,
+            this.y + this.h * 0.4,
+            this.w * 1.1,
+            this.h * 0.7,
+          );
+          // Subtle highlight
+          fill(255, 255, 255, 30);
+          ellipse(
+            this.x + this.w * 0.35,
+            this.y + this.h * 0.25,
+            this.w * 0.4,
+            this.h * 0.3,
+          );
+        }
+
+        offScreen() {
+          return this.x + this.w < 0;
+        }
+      }
+    </script>
+  </body>
+</html>
